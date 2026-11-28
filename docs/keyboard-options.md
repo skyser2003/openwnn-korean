@@ -70,12 +70,12 @@ intercepted by the system or before IME dispatch are outside this setting's cont
 If Android's navigation controls overlap the bottom key row, reproduce it and
 then open the OpenWnn settings app → **About IME → Copy keyboard layout report**
 (**IME 정보 → 키보드 배치 보고서 복사** in Korean). Paste the copied report when
-reporting the problem. Opening settings may restore the spacing, but the report
-retains up to 32 recent changed window states in the same app process, including
-the state before settings opened. Capture it soon after the overlap occurs.
+reporting the problem. The report keeps the last 24 changed keyboard draws in
+the same app process, even when opening Settings triggers layout changes after
+the keyboard is dismissed. Capture it soon after the overlap occurs.
 
 The report includes the APK/device/Android version, bar insets and visibility,
-window metrics and flags, and keyboard/ancestor geometry. It excludes editor
+window metrics and flags, and the visible bounds of the keys. It excludes editor
 text, key events, and view labels. Data stays in memory until the app process
 ends; the copy action writes to the clipboard only when tapped. Recording is
 diagnostic and does not change navigation spacing.

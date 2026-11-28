@@ -20,15 +20,28 @@ import java.util.ArrayDeque;
 
 /** Bounded, local window geometry history. Never reads editor text, key events, or view labels. */
 public final class KeyboardLayoutDiagnostics {
-    private static final History HISTORY = new History(32);
+    private static final History DRAW_HISTORY = new History(24);
+    private static final History WINDOW_HISTORY = new History(8);
 
     private KeyboardLayoutDiagnostics() {}
 
     @RequiresApi(21)
-    static synchronized void record(String event, Window window, View input,
-            WindowInsets incoming, WindowInsets remaining, boolean paddingNeedsLayout) {
+    static synchronized void record(
+            String event,
+            Window window,
+            View input,
+            WindowInsets incoming,
+            WindowInsets remaining,
+            boolean paddingNeedsLayout,
+            KeyboardNavigationProbe probe) {
         try {
             View decor = window.getDecorView();
+            boolean drewKeyboard =
+                    "draw".equals(event)
+                            && input != null
+                            && input.isAttachedToWindow()
+                            && input.isShown();
+            History history = drewKeyboard ? DRAW_HISTORY : WINDOW_HISTORY;
             WindowInsets root = Build.VERSION.SDK_INT >= 23 ? decor.getRootWindowInsets() : incoming;
             WindowManager.LayoutParams attributes = window.getAttributes();
             StringBuilder state = new StringBuilder();
@@ -48,6 +61,9 @@ public final class KeyboardLayoutDiagnostics {
             state.append("root=").append(describeInsets(root)).append('\n');
             state.append("incoming=").append(describeInsets(incoming)).append('\n');
             state.append("remaining=").append(describeInsets(remaining)).append('\n');
+            if (Build.VERSION.SDK_INT >= 35 && probe != null) {
+                state.append("navigationProbe=").append(probe.describeGeometry()).append('\n');
+            }
             appendView(state, "decor", decor);
             View view = input;
             for (int level = 0; view != null && view != decor && level < 6; level++) {
@@ -59,31 +75,41 @@ public final class KeyboardLayoutDiagnostics {
                 if (group.getChildCount() > 0) appendView(state, "lastChild", group.getChildAt(group.getChildCount() - 1));
             }
             String snapshot = state.toString();
-            if (!HISTORY.isDuplicate(snapshot)) {
+            if (!history.isDuplicate(snapshot)) {
                 // These fields can require system calls. Read them only for a changed state.
                 Rect visibleFrame = new Rect();
                 decor.getWindowVisibleDisplayFrame(visibleFrame);
-                HISTORY.add(event, snapshot, "visibleFrame=" + visibleFrame.toShortString()
-                        + "\n" + describeWindowMetrics(window));
+                history.add(
+                        event,
+                        snapshot,
+                        "visibleFrame="
+                                + visibleFrame.toShortString()
+                                + "\n"
+                                + describeWindowMetrics(window));
             }
         } catch (RuntimeException failure) {
             // Diagnostics must not interrupt typing if an OEM cannot provide a geometry field.
-            HISTORY.add("capture-error", failure.getClass().getSimpleName(), "");
+            WINDOW_HISTORY.add("capture-error", failure.getClass().getSimpleName(), "");
         }
     }
 
     public static synchronized String report() {
-        String states = Build.VERSION.SDK_INT < 21
-                ? "Window layout recording requires Android 5.0 (API 21) or later.\n"
-                : HISTORY.size() == 0
-                        ? "No keyboard window data yet. Open the keyboard and try again.\n"
-                        : HISTORY.dump();
+        String states;
+        if (Build.VERSION.SDK_INT < 21) {
+            states = "Window layout recording requires Android 5.0 (API 21) or later.\n";
+        } else if (DRAW_HISTORY.size() == 0 && WINDOW_HISTORY.size() == 0) {
+            states = "No keyboard window data yet. Open the keyboard and try again.\n";
+        } else {
+            states = "Visible keyboard draws (oldest first):\n"
+                    + (DRAW_HISTORY.size() == 0 ? "No visible draws captured.\n\n" : DRAW_HISTORY.dump())
+                    + "Recent window events (oldest first):\n"
+                    + WINDOW_HISTORY.dump();
+        }
         return "OpenWnn keyboard layout report\n"
                 + "version=" + BuildConfig.VERSION_NAME + " code=" + BuildConfig.VERSION_CODE + "\n"
                 + "device=" + Build.MANUFACTURER + " " + Build.MODEL + "\n"
                 + "android=" + Build.VERSION.RELEASE + " sdk=" + Build.VERSION.SDK_INT + "\n"
                 + "Geometry only: no editor text, key events, or view labels.\n"
-                + "Recent states (oldest first; milliseconds since boot):\n"
                 + states;
     }
 
@@ -108,7 +134,11 @@ public final class KeyboardLayoutDiagnostics {
             state.append(" margins=").append(rect(margins.leftMargin, margins.topMargin, margins.rightMargin, margins.bottomMargin));
         }
         if (view instanceof KeyboardView && ((KeyboardView) view).getKeyboard() != null) {
-            state.append(" keyModelHeight=").append(((KeyboardView) view).getKeyboard().getHeight());
+            state.append(" keyModelHeight=")
+                    .append(((KeyboardView) view).getKeyboard().getHeight());
+            Rect visible = new Rect();
+            state.append(" localVisible=")
+                    .append(view.getLocalVisibleRect(visible) ? visible.toShortString() : "none");
         }
         state.append('\n');
     }

@@ -17,7 +17,8 @@ public final class KeyboardNavigationInsets
         implements View.OnApplyWindowInsetsListener,
                 View.OnAttachStateChangeListener,
                 ViewTreeObserver.OnGlobalLayoutListener,
-                ViewTreeObserver.OnPreDrawListener {
+                ViewTreeObserver.OnPreDrawListener,
+                ViewTreeObserver.OnDrawListener {
     private final View decor;
     private final Window window;
     private final KeyboardWindowBackground surface;
@@ -135,12 +136,19 @@ public final class KeyboardNavigationInsets
         // Global layout need not run on a draw-only traversal. If newer window state needs
         // more space, let the requested layout finish before displaying the affected keys.
         reconcilePadding();
-        recordLayout("draw");
-        return inputView == null
-                || !inputView.isAttachedToWindow()
-                || !inputView.isShown()
-                || !paddingNeedsLayout
-                || !inputView.isLayoutRequested();
+        boolean canDraw =
+                inputView == null
+                        || !inputView.isAttachedToWindow()
+                        || !inputView.isShown()
+                        || !paddingNeedsLayout
+                        || !inputView.isLayoutRequested();
+        if (!canDraw) recordLayout("draw-deferred");
+        return canDraw;
+    }
+
+    @Override
+    public void onDraw() {
+        if (inputView != null && inputView.isShown()) recordLayout("draw");
     }
 
     private boolean reconcilePadding() {
@@ -307,12 +315,14 @@ public final class KeyboardNavigationInsets
         observedTree = tree;
         observedTree.addOnGlobalLayoutListener(this);
         observedTree.addOnPreDrawListener(this);
+        observedTree.addOnDrawListener(this);
     }
 
     private void stopObservingLayout() {
         if (observedTree != null && observedTree.isAlive()) {
             observedTree.removeOnGlobalLayoutListener(this);
             observedTree.removeOnPreDrawListener(this);
+            observedTree.removeOnDrawListener(this);
         }
         observedTree = null;
     }
@@ -354,8 +364,14 @@ public final class KeyboardNavigationInsets
     }
 
     private void recordLayout(String event) {
-        KeyboardLayoutDiagnostics.record(event, window, inputView, lastInsets,
-                lastRemainingInsets, paddingNeedsLayout);
+        KeyboardLayoutDiagnostics.record(
+                event,
+                window,
+                inputView,
+                lastInsets,
+                lastRemainingInsets,
+                paddingNeedsLayout,
+                navigationProbe);
     }
 
     private static Insets read(WindowInsets insets) {

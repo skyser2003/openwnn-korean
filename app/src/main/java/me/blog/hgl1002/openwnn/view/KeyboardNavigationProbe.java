@@ -18,6 +18,7 @@ final class KeyboardNavigationProbe {
     private View probe;
     private boolean attempted;
     private int fittedBottom;
+    private String failure;
 
     KeyboardNavigationProbe(Window window) {
         this.window = window;
@@ -30,6 +31,13 @@ final class KeyboardNavigationProbe {
         decor.getLocationOnScreen(position);
         if (fittedBottom <= position[1]) return 0;
         return Math.max(0, position[1] + decor.getHeight() - fittedBottom);
+    }
+
+    String describeGeometry() {
+        if (failure != null) return "unavailable=" + failure;
+        if (probe == null) return "not-requested";
+        if (fittedBottom == 0) return "waiting-for-frame";
+        return "screenBottom=" + fittedBottom;
     }
 
     private void start() {
@@ -78,6 +86,7 @@ final class KeyboardNavigationProbe {
                 | WindowManager.InvalidDisplayException
                 | SecurityException unavailable) {
             // A display or IME token can be replaced before the add reaches WindowManager.
+            failure = unavailable.getClass().getSimpleName();
         }
     }
 
@@ -86,6 +95,7 @@ final class KeyboardNavigationProbe {
         probe = null;
         fittedBottom = 0;
         attempted = false;
+        failure = null;
         if (view == null) return;
         try {
             window.getWindowManager().removeViewImmediate(view);

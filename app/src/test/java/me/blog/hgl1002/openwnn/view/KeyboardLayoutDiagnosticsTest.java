@@ -64,10 +64,12 @@ public class KeyboardLayoutDiagnosticsTest {
                     .setInsetsIgnoringVisibility(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 48))
                     .setVisible(WindowInsets.Type.navigationBars(), false)
                     .build();
-            WindowInsets remaining = new WindowInsets.Builder()
-                    .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 20))
-                    .build();
-            KeyboardLayoutDiagnostics.record("test", activity.getWindow(), input, incoming, remaining, true);
+            WindowInsets remaining =
+                    new WindowInsets.Builder()
+                            .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 20))
+                            .build();
+            KeyboardLayoutDiagnostics.record(
+                    "test", activity.getWindow(), input, incoming, remaining, true, null);
             String report = KeyboardLayoutDiagnostics.report();
             assertTrue(report.contains("version=" + BuildConfig.VERSION_NAME));
             assertTrue(report.contains("incoming=nav=[0,0,0,0] stable=[0,0,0,48] visible=false"));
@@ -82,14 +84,54 @@ public class KeyboardLayoutDiagnosticsTest {
     }
 
     @Test
+    public void hiddenWindowEventsCannotEvictTheLastVisibleDraw() {
+        ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup();
+        try {
+            Activity activity = controller.get();
+            View input = new View(activity);
+            activity.setContentView(input);
+            assertTrue(input.isShown());
+            assertTrue(input.isAttachedToWindow());
+            input.setPadding(0, 0, 0, 173);
+            KeyboardLayoutDiagnostics.record(
+                    "draw", activity.getWindow(), input, null, null, false, null);
+
+            input.setVisibility(View.GONE);
+            for (int pass = 0; pass < 40; pass++) {
+                input.setPadding(0, 0, 0, pass);
+                KeyboardLayoutDiagnostics.record(
+                        "settings-relayout-" + pass,
+                        activity.getWindow(),
+                        input,
+                        null,
+                        null,
+                        false,
+                        null);
+            }
+
+            String report = KeyboardLayoutDiagnostics.report();
+            int visibleDraw = report.indexOf("padding=[0,0,0,173]");
+            assertTrue(visibleDraw > report.indexOf("Visible keyboard draws"));
+            assertTrue(visibleDraw < report.indexOf("Recent window events"));
+            assertTrue(report.contains("settings-relayout-39"));
+            assertFalse(report.contains("settings-relayout-1\n"));
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    @Test
     @Config(sdk = 21)
     public void legacyInsetsAreIncludedWithoutModernApiCalls() {
         ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup();
         try {
-            WindowInsets insets = new WindowInsetsCompat.Builder()
-                    .setSystemWindowInsets(androidx.core.graphics.Insets.of(0, 24, 0, 48))
-                    .build().toWindowInsets();
-            KeyboardLayoutDiagnostics.record("legacy-test", controller.get().getWindow(), null, insets, insets, false);
+            WindowInsets insets =
+                    new WindowInsetsCompat.Builder()
+                            .setSystemWindowInsets(androidx.core.graphics.Insets.of(0, 24, 0, 48))
+                            .build()
+                            .toWindowInsets();
+            KeyboardLayoutDiagnostics.record(
+                    "legacy-test", controller.get().getWindow(), null, insets, insets, false, null);
             assertTrue(KeyboardLayoutDiagnostics.report().contains("incoming=legacy=[0,24,0,48]"));
         } finally {
             controller.pause().stop().destroy();
