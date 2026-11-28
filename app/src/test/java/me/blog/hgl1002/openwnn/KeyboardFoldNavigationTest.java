@@ -400,20 +400,54 @@ public class KeyboardFoldNavigationTest {
         tapBottomEdgeOfSpace(64);
     }
 
+    @Test
+    public void bottomRowClearsNavigationWhileTheWindowStillHasItsUnpaddedHeight() {
+        ime.hideWindow();
+        foldTo(800, 1200, 108);
+        ime.showWindow(true);
+        dispatchRootInsets(navigation(108));
+        KeyboardView keys = input.findViewById(R.id.keyboard);
+        int keyHeight = keys.getKeyboard().getHeight();
+
+        // The phone reported correct inset padding while WindowManager still sized the
+        // entire window to the unpadded key height. Legacy KeyboardView ignores the cap.
+        layoutWithHeightSpec(View.MeasureSpec.makeMeasureSpec(keyHeight, View.MeasureSpec.EXACTLY));
+        assertEquals(keyHeight, decor.getHeight());
+        assertEquals(keyHeight, keys.getHeight());
+        assertEquals(108, input.getPaddingBottom());
+        assertKeysAboveBottomBar(108);
+        tapBottomEdgeOfSpace(108);
+
+        layout();
+        assertEquals(keyHeight + 108, decor.getHeight());
+        assertEquals(1f, input.getScaleY(), 0f);
+        assertKeysAboveBottomBar(108);
+    }
+
     private void tapBottomEdgeOfSpace(int barHeight) {
         KeyboardView keyboard = input.findViewById(R.id.keyboard);
-        Keyboard.Key space = keyboard.getKeyboard().getKeys().stream()
-                .filter(key -> key.codes[0] == -10).findFirst().get();
+        Keyboard.Key space =
+                keyboard.getKeyboard().getKeys().stream()
+                        .filter(key -> key.codes[0] == -10)
+                        .findFirst()
+                        .get();
         int[] position = new int[2];
         keyboard.getLocationOnScreen(position);
-        assertTrue("The bottom of the space key must be outside system navigation",
-                position[1] + space.y + space.height <= height - barHeight);
+        float scale = input.getScaleY();
+        assertTrue(
+                "The bottom of the space key must be outside system navigation",
+                position[1] + Math.round((space.y + space.height) * scale) <= height - barHeight);
         keyboard.getLocationInWindow(position);
         long time = SystemClock.uptimeMillis();
         for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
-            MotionEvent event = MotionEvent.obtain(time, time, action,
-                    position[0] + space.x + space.width / 2f,
-                    position[1] + space.y + space.height - 1, 0);
+            MotionEvent event =
+                    MotionEvent.obtain(
+                            time,
+                            time,
+                            action,
+                            position[0] + space.x + space.width / 2f,
+                            position[1] + (space.y + space.height - 1) * scale,
+                            0);
             decor.dispatchTouchEvent(event);
             event.recycle();
         }
@@ -615,15 +649,20 @@ public class KeyboardFoldNavigationTest {
     }
 
     private void layout() {
+        layoutWithHeightSpec(View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST));
+    }
+
+    private void layoutWithHeightSpec(int heightSpec) {
         for (int pass = 0; pass < 3; pass++) {
-            decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST));
+            decor.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), heightSpec);
             decor.layout(0, 0, width, decor.getMeasuredHeight());
             // Position the wrap-content IME window at the screen bottom as WindowManager does.
             placeWindowAtBottom(decor, height - fittedBottomInset);
             decor.getViewTreeObserver().dispatchOnGlobalLayout();
         }
-        assertFalse("Drawing must resume once the keys are safely laid out",
+        assertFalse(
+                "Drawing must resume once the keys are safely laid out",
                 decor.getViewTreeObserver().dispatchOnPreDraw());
     }
 
@@ -638,7 +677,7 @@ public class KeyboardFoldNavigationTest {
         View keys = input.getChildAt(input.getChildCount() - 1);
         int[] position = new int[2];
         keys.getLocationOnScreen(position);
-        assertEquals(height - bottom, position[1] + keys.getHeight());
+        assertEquals(height - bottom, position[1] + Math.round(keys.getHeight() * input.getScaleY()));
     }
 
     private static WindowMetrics metrics(int width, int height, int bottom) {

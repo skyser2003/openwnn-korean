@@ -140,6 +140,7 @@ public final class KeyboardLayoutDiagnostics {
             state.append(" localVisible=")
                     .append(view.getLocalVisibleRect(visible) ? visible.toShortString() : "none");
         }
+        if (view.getScaleY() != 1f) state.append(" scaleY=").append(view.getScaleY());
         state.append('\n');
     }
 

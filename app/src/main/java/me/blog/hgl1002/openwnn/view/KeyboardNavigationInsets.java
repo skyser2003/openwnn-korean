@@ -3,6 +3,7 @@ package me.blog.hgl1002.openwnn.view;
 import android.graphics.Rect;
 import android.os.Build;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -61,7 +62,10 @@ public final class KeyboardNavigationInsets
 
     public void update(View input, int background) {
         if (inputView != input) {
-            if (inputView != null) inputView.removeOnAttachStateChangeListener(this);
+            if (inputView != null) {
+                inputView.setScaleY(1f);
+                inputView.removeOnAttachStateChangeListener(this);
+            }
             inputView = input;
             paddingNeedsLayout = false;
             if (inputView != null) inputView.addOnAttachStateChangeListener(this);
@@ -151,7 +155,7 @@ public final class KeyboardNavigationInsets
         if (inputView != null && inputView.isShown()) recordLayout("draw");
     }
 
-    private boolean reconcilePadding() {
+    private void reconcilePadding() {
         if (closed
                 || inputView == null
                 || !inputView.isAttachedToWindow()
@@ -160,7 +164,7 @@ public final class KeyboardNavigationInsets
                 || decor.getWidth() == 0
                 || decor.getHeight() == 0
                 || inputView.getWidth() == 0
-                || inputView.getHeight() == 0) return false;
+                || inputView.getHeight() == 0) return;
         View navigationFrame = systemNavigation.findFrame(decor, inputView);
         paddingNeedsLayout = false;
         WindowInsets insets = currentInsets();
@@ -193,12 +197,42 @@ public final class KeyboardNavigationInsets
                                 + decor.getHeight()
                                 - inputPosition[1]
                                 - inputView.getHeight());
-        return applyPadding(
+        int bottomPadding = Math.max(0, navigation.bottom - bottomGap);
+        applyPadding(
                 Insets.of(
                         Math.max(0, navigation.left - leftGap),
                         0,
                         Math.max(0, navigation.right - rightGap),
-                        Math.max(0, navigation.bottom - bottomGap)));
+                        bottomPadding));
+        fitContentAbovePadding(bottomPadding);
+    }
+
+    private void fitContentAbovePadding(int bottomPadding) {
+        float scale = 1f;
+        if (bottomPadding > 0 && inputView instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) inputView;
+            int contentBottom = 0;
+            for (int index = 0; index < group.getChildCount(); index++) {
+                View child = group.getChildAt(index);
+                if (child.getVisibility() == View.VISIBLE) {
+                    contentBottom = Math.max(contentBottom, child.getBottom());
+                }
+            }
+            int availableBottom = Math.max(0, group.getHeight() - bottomPadding);
+            if (contentBottom > availableBottom) {
+                scale = (float) availableBottom / contentBottom;
+            }
+        }
+        if (scale == inputView.getScaleY()) return;
+        if (scale < 1f && inputView.getScaleY() == 1f && !inputView.isLayoutRequested()) {
+            // The window can keep its old height even after the padding is applied.
+            inputView.requestLayout();
+            decor.requestLayout();
+        }
+        // Scale the rendered keys and their touch targets together until the window
+        // measures large enough to hold the full key area and the navigation padding.
+        inputView.setPivotY(0f);
+        inputView.setScaleY(scale);
     }
 
     @RequiresApi(30)
@@ -290,7 +324,7 @@ public final class KeyboardNavigationInsets
         return Insets.of(navigation.left, 0, navigation.right, Math.max(overlap.bottom, caption));
     }
 
-    private boolean applyPadding(Insets navigation) {
+    private void applyPadding(Insets navigation) {
         if (inputView.getPaddingLeft() != navigation.left
                 || inputView.getPaddingRight() != navigation.right
                 || inputView.getPaddingBottom() != navigation.bottom) {
@@ -300,9 +334,7 @@ public final class KeyboardNavigationInsets
                     navigation.right,
                     navigation.bottom);
             paddingNeedsLayout = true;
-            return true;
         }
-        return false;
     }
 
     private void observeLayout() {
@@ -351,7 +383,10 @@ public final class KeyboardNavigationInsets
         decor.removeCallbacks(refreshAfterAttach);
         decor.setOnApplyWindowInsetsListener(null);
         decor.removeOnAttachStateChangeListener(this);
-        if (inputView != null) inputView.removeOnAttachStateChangeListener(this);
+        if (inputView != null) {
+            inputView.setScaleY(1f);
+            inputView.removeOnAttachStateChangeListener(this);
+        }
         stopProbe();
         stopObservingLayout();
         inputView = null;
